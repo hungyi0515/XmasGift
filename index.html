@@ -1,0 +1,118 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>匿名聖誕交換禮物</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{--bg:#fbf6f1;--card:#fff;--tx:#2b2220;--mu:#7a6a65;--ac:#c0392b;--ok:#1f7a4d;--bd:#e8dcd4;--dis:#eee6e0}
+@media (prefers-color-scheme:dark){:root{--bg:#1d1716;--card:#2a2120;--tx:#f4e9e4;--mu:#b6a39c;--ac:#e5584a;--ok:#4fb47f;--bd:#443733;--dis:#352b29}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.6 system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin:14px 0}
+.mu{color:var(--mu);font-size:14px}
+button,input,textarea{font:inherit;color:inherit}
+button{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:10px 16px;cursor:pointer}
+button.sec{background:var(--dis);color:var(--tx)}button:disabled{opacity:.45;cursor:not-allowed}
+input,textarea{width:100%;background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:10px;margin:6px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.slot{background:var(--card);border:1px solid var(--ac);color:var(--tx)}
+.slot:disabled{background:var(--dis);border-color:var(--bd);color:var(--mu)}
+.slot.me{background:var(--ok);border-color:var(--ok);color:#fff;opacity:1}
+.bar{height:8px;background:var(--dis);border-radius:8px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--ok)}
+.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--bd)}
+.big{font-size:20px;font-weight:600;padding:14px;background:var(--bg);border-radius:10px;border:1px dashed var(--ac)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--bd);font-size:14px}
+.wrap{overflow-x:auto}#qr{display:flex;justify-content:center;margin:10px 0}
+</style>
+</head>
+<body><main><h1>🎅 匿名聖誕交換禮物</h1><div id="sub" class="mu"></div><div id="app"><p class="mu">載入中…</p></div></main>
+<script>
+// ===== 填入你的 Supabase 專案資訊（Project Settings → API）=====
+const SUPABASE_URL = "https://zxzcutcsacdafhlypjxa.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable__JobiM37-sSEGs-OKbV7fw_PlYezUHj";
+// ================================================================
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); // 登入狀態預設存於 localStorage，用來辨識裝置
+const app = document.getElementById('app'), sub = document.getElementById('sub');
+const $ = (t, p = {}, ...k) => { const e = document.createElement(t);
+  for (const a in p) { if (a === 'on') for (const v in p.on) e.addEventListener(v, p.on[v]); else if (a in e && a !== 'style') e[a] = p[a]; else e.setAttribute(a, p[a]); }
+  k.flat().forEach(c => e.append(c)); return e; };
+const roomId = new URLSearchParams(location.search).get('r');
+let st = null, last = '', draft = '', busy = false;
+
+async function rpc(name, args) { const { data, error } = await sb.rpc(name, args); if (error) throw error; return data; }
+const fail = e => alert('操作失敗：' + (e.message || e));
+const bar = (a, b) => $('div', { className: 'bar' }, $('i', { style: 'width:' + (b ? a / b * 100 : 0) + '%' }));
+
+async function init() {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { const { error } = await sb.auth.signInAnonymously();
+    if (error) { app.textContent = '登入失敗：' + error.message + '（請確認已在 Supabase 開啟 Anonymous sign-ins）'; return; } }
+  if (!roomId) return renderCreate();
+  poll(); setInterval(poll, 2000);
+}
+async function poll() {
+  try { const s = await rpc('room_state', { p_room: roomId }); const j = JSON.stringify(s);
+    if (j !== last) { last = j; st = s; renderRoom(); } } catch (e) { /* 暫時性錯誤略過 */ }
+}
+function renderCreate() {
+  const t = $('input', { placeholder: '房間／群組名稱' });
+  const ns = $('textarea', { rows: 5, placeholder: '玩家名稱，每行一個（含團主自己）\nA小姐\nB\nC\nD' });
+  app.replaceChildren($('div', { className: 'card' }, $('h2', {}, '階段一：建立房間'), t, ns,
+    $('p', { className: 'mu' }, '至少 3 人。建立後會產生專屬連結與 QR Code。'),
+    $('button', { on: { click: async () => {
+      const l = ns.value.split('\n').map(s => s.trim()).filter(Boolean);
+      if (!t.value.trim()) return alert('請輸入房間名稱');
+      try { const id = await rpc('create_room', { p_title: t.value, p_names: l }); location.href = location.pathname + '?r=' + id; } catch (e) { fail(e); }
+    } } }, '建立房間')));
+}
+function renderRoom() {
+  if (!st) { app.replaceChildren($('div', { className: 'card' }, '找不到這個房間。')); return; }
+  const N = st.players.length, me = st.my_idx, ph = st.phase, out = [];
+  const claimed = st.players.filter(p => p.claimed).length, wished = st.players.filter(p => p.wished).length;
+  sub.textContent = st.title + (me !== null ? '　｜　你是：' + st.players[me].name : '');
+  const hadFocus = document.activeElement && document.activeElement.id === 'wish';
+
+  if (ph === 'claim') {
+    out.push($('div', { className: 'card' }, $('h2', {}, '階段二：認領身分'), $('div', { className: 'mu' }, `已認領 ${claimed} / ${N}`), bar(claimed, N),
+      $('div', { className: 'grid' }, st.players.map(p => $('button', { className: 'slot' + (p.idx === me ? ' me' : ''), disabled: p.claimed || me !== null || busy,
+        on: { click: async () => { busy = true; try { await rpc('claim', { p_room: roomId, p_idx: p.idx }); } catch (e) { fail(e); } busy = false; last = ''; poll(); } } }, p.name + (p.claimed ? '　✓' : ''))))));
+    if (st.is_host) { const box = $('div', { id: 'qr' });
+      out.push($('div', { className: 'card' }, $('h2', {}, '邀請連結'), box, $('div', { className: 'mu', style: 'word-break:break-all' }, location.href)));
+      setTimeout(() => { try { new QRCode(box, { text: location.href, width: 150, height: 150 }); } catch (e) {} }); }
+  }
+  if (ph === 'wish' || ph === 'ready') {
+    if (me !== null && !st.players[me].wished) {
+      const ta = $('textarea', { id: 'wish', rows: 3, placeholder: '例如：一條羊毛圍巾', value: draft, on: { input: e => draft = e.target.value } });
+      out.push($('div', { className: 'card' }, $('h2', {}, '階段三：許願'), $('div', {}, '我想要的禮物是：'), ta,
+        $('button', { on: { click: async () => { try { await rpc('submit_wish', { p_room: roomId, p_text: '我想要的禮物是：' + draft }); last = ''; poll(); } catch (e) { fail(e); } } } }, '送出（送出後不可修改）')));
+    } else if (me !== null) out.push($('div', { className: 'card' }, '✅ 你已送出許願，等待其他人。'));
+    out.push($('div', { className: 'card' }, $('div', { className: 'mu' }, `填寫進度 ${wished} / ${N}`), bar(wished, N),
+      st.players.map(p => $('div', { className: 'row' }, p.name, $('span', { className: 'mu' }, p.wished ? '已填寫' : '填寫中')))));
+    if (st.is_host) out.push($('div', { className: 'card' }, $('h2', {}, '階段四：抽籤'),
+      $('button', { disabled: ph !== 'ready', on: { click: async () => { if (!confirm('確定開始抽籤？')) return; try { await rpc('draw', { p_room: roomId }); last = ''; poll(); } catch (e) { fail(e); } } } }, ph === 'ready' ? '開始抽籤' : '等待所有人填寫完成')));
+    else if (ph === 'ready') out.push($('div', { className: 'card mu' }, '全員就緒，等待團主抽籤。'));
+  }
+  if (ph === 'drawn' || ph === 'revealed') {
+    out.push($('div', { className: 'card' }, $('h2', {}, '你抽到的任務'),
+      st.my_task ? $('div', { className: 'big' }, '你抽到的願望是：' + st.my_task.replace(/^我想要的禮物是：/, '')) : $('div', { className: 'mu' }, '（你尚未認領身分）'),
+      $('p', { className: 'mu' }, '畫面不會顯示許願者是誰。請自行準備禮物，活動當天再猜謎！')));
+  }
+  if (ph === 'drawn' && st.is_host) out.push($('div', { className: 'card' }, $('h2', {}, '階段六：活動當天'),
+    $('button', { className: 'sec', on: { click: async () => { if (!confirm('公布後所有匿名限制將解除，確定嗎？') || !confirm('再次確認：真的要公布最終答案嗎？')) return;
+      try { await rpc('reveal', { p_room: roomId }); last = ''; poll(); } catch (e) { fail(e); } } } }, '公布最終答案')));
+  if (ph === 'revealed') out.push($('div', { className: 'card' }, $('h2', {}, '🎁 最終配對總表'),
+    $('div', { className: 'wrap' }, $('table', {}, $('tr', {}, $('th', {}, '送禮者'), $('th', {}, '禮物內容'), $('th', {}, '許願者')),
+      st.final.map(r => $('tr', {}, $('td', {}, r.giver), $('td', {}, r.wish.replace(/^我想要的禮物是：/, '')), $('td', {}, r.wisher)))))));
+  app.replaceChildren(...out);
+  const w = document.getElementById('wish'); if (w && hadFocus) { w.focus(); w.setSelectionRange(w.value.length, w.value.length); }
+}
+init();
+</script>
+</body></html>
