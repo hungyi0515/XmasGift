@@ -78,7 +78,13 @@ function renderRoom() {
   const claimed = st.players.filter(p => p.claimed).length, wished = st.players.filter(p => p.wished).length;
   sub.textContent = st.title + (me !== null ? '　｜　你是：' + st.players[me].name : '');
   const hadFocus = document.activeElement && document.activeElement.id === 'wish';
-
+  
+  if (ph !== 'claim' && me === null) {
+    const free = st.players.filter(p => !p.claimed);
+    out.push($('div', { className: 'card' }, $('h2', {}, '找不到你的身分？'),
+      $('div', { className: 'mu' }, free.length ? '若你之前認領過但換了瀏覽器或清除過資料，請在團主釋出你的名字後，於下方重新選擇你自己：' : '請先請團主釋出你的名字，再重新整理此頁。'),
+      $('div', { className: 'grid' }, free.map(p => $('button', { className: 'slot', on: { click: async () => { try { await rpc('claim', { p_room: roomId, p_idx: p.idx }); last = ''; poll(); } catch (e) { fail(e); } } } }, p.name)))));
+  }
   if (ph === 'claim') {
     out.push($('div', { className: 'card' }, $('h2', {}, '階段二：認領身分'), $('div', { className: 'mu' }, `已認領 ${claimed} / ${N}`), bar(claimed, N),
       $('div', { className: 'grid' }, st.players.map(p => $('button', { className: 'slot' + (p.idx === me ? ' me' : ''), disabled: p.claimed || me !== null || busy,
